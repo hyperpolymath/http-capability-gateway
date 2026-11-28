@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MPL-2.0
+# Copyright (c) 2026 Jonathan D.A. Jewell (hyperpolymath) <j.d.a.jewell@open.ac.uk>
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+
+permissions: {}
+
+jobs:
+  copilot-setup-steps:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install Bun for the BoJ MCP server
+        run: |
+          bun_dir="$(mktemp -d "$RUNNER_TEMP/bun.XXXXXX")"
+          trap 'rm -rf "$bun_dir"' EXIT
+          curl -fsSL --retry 3 https://github.com/oven-sh/bun/releases/download/bun-v1.3.11/bun-linux-x64-baseline.zip -o "$bun_dir/bun.zip"
+          echo "abe346f63414547cdf6b35b7a649a490c728b93d006226156923918a84c0e59b  $bun_dir/bun.zip" | sha256sum -c -
+          unzip -q "$bun_dir/bun.zip" -d "$bun_dir"
+          sudo install -m 755 "$bun_dir/bun-linux-x64-baseline/bun" /usr/local/bin/bun
+          sudo ln -sf bun /usr/local/bin/bunx
