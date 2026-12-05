@@ -12,7 +12,7 @@ defmodule HttpCapabilityGateway.Plugins.XmlRpcShield do
     body = Map.get(conn.private, :body)
 
     case extract_method(body) do
-      nil -> {:deny, conn, :rpc_method_missing}
+      nil -> :pass
       "pingback.ping" -> {:allow, conn}
       _ -> {:deny, conn, :rpc_method_unauthorized}
     end
