@@ -18,7 +18,7 @@ workflows:
     '.github/workflows/dogfood-gate.yml':
         - 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1'
         - 'hyperpolymath/deed-ecosystem@1a090bb2f4588a51a682edc4c570472ced0e67d8'
-        - 'hyperpolymath/k9-ecosystem@dce103ae9dcadfc093cd13966ea8830ab3ae5f54'
+        - 'hyperpolymath/k9-ecosystem@f2d0ba5c1ef1fec94c46afdc3191df73fb58f2c6'
     '.github/workflows/instant-sync.yml':
         - 'peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697'
     '.github/workflows/pages.yml':
@@ -95,9 +95,9 @@ dependencies:
         commit: 'sha1-1a090bb2f4588a51a682edc4c570472ced0e67d8'
         owner_id: 6759885
         repo_id: 1275649586
-    'hyperpolymath/k9-ecosystem@dce103ae9dcadfc093cd13966ea8830ab3ae5f54':
+    'hyperpolymath/k9-ecosystem@f2d0ba5c1ef1fec94c46afdc3191df73fb58f2c6':
         ref: 'main'
-        commit: 'sha1-dce103ae9dcadfc093cd13966ea8830ab3ae5f54'
+        commit: 'sha1-f2d0ba5c1ef1fec94c46afdc3191df73fb58f2c6'
         owner_id: 6759885
         repo_id: 1275650185
     'hyperpolymath/smtp-notify-action@e384daf6167a7a7567642d6a62060106244d2413':
