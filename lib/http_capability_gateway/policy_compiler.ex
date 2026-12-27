@@ -2,7 +2,7 @@
 # Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 defmodule HttpCapabilityGateway.PolicyCompiler do
   @moduledoc """
-  Compiles validated policy into fast enforcement rules backed by ETS.
+  Compiles DSL v2 into immutable snapshots and DSL v1 into ETS tables.
 
   Takes a validated policy map and produces an ETS table for O(1) lookups
   during request processing. Handles global verb rules and route-specific overrides.
@@ -32,6 +32,7 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
   """
 
   require Logger
+  alias HttpCapabilityGateway.PolicyV2
 
   defmodule CompiledRule do
     @moduledoc """
@@ -112,7 +113,7 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
   end
 
   @doc """
-  Compiles a validated policy into an ETS-backed enforcement table.
+  Compiles a validated policy. Only v1 uses ETS.
 
   ## Parameters
 
@@ -133,8 +134,35 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
       1
   """
   @spec compile(policy :: map(), opts :: keyword()) ::
-          {:ok, ets_table()} | {:error, [compile_error()]}
-  def compile(policy, opts \\ []) when is_map(policy) do
+          {:ok, ets_table() | PolicyV2.t()} | {:error, [compile_error()]}
+  def compile(policy, opts \\ [])
+
+  def compile(%{"dsl_version" => "2"} = policy, opts) do
+    case PolicyV2.compile(policy) do
+      {:ok, snapshot} = success ->
+        if Keyword.get(opts, :atomic_swap, true) do
+          previous = Application.get_env(:http_capability_gateway, :policy_table)
+          regex = Application.get_env(:http_capability_gateway, :policy_regex_table)
+          Application.put_env(:http_capability_gateway, :policy_table, snapshot)
+          Application.delete_env(:http_capability_gateway, :policy_regex_table)
+
+          if Keyword.get(opts, :delete_old, true) do
+            retire(previous)
+            retire(regex)
+          end
+        end
+
+        success
+
+      {:error, reason} ->
+        {:error, [{"dsl_version 2", reason}]}
+    end
+  end
+
+  def compile(%{"dsl_version" => version}, _) when version != "1",
+    do: {:error, [{"dsl_version", "unsupported version"}]}
+
+  def compile(policy, opts) when is_map(policy) do
     table_name = Keyword.get(opts, :table_name, :policy_rules)
     service_name = get_in(policy, ["service", "name"]) || "unknown"
 
@@ -205,16 +233,8 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
           Application.put_env(:http_capability_gateway, :policy_regex_table, temp_regex_name)
 
           if delete_old do
-            # Delete old tables only if they exist and are still registered.
-            if old_main && :ets.whereis(old_main) != :undefined do
-              Logger.debug("Deleting old main policy table", table: old_main)
-              :ets.delete(old_main)
-            end
-
-            if old_regex && :ets.whereis(old_regex) != :undefined do
-              Logger.debug("Deleting old regex policy table", table: old_regex)
-              :ets.delete(old_regex)
-            end
+            retire(old_main)
+            retire(old_regex)
           end
         end
 
@@ -231,8 +251,14 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
     end
   end
 
+  defp retire(name) when is_atom(name) and not is_nil(name) do
+    if :ets.whereis(name) != :undefined, do: :ets.delete(name)
+  end
+
+  defp retire(_snapshot), do: :ok
+
   @doc """
-  Looks up enforcement rule for a given path and HTTP verb.
+  Looks up a v1 rule. Legacy adapters cannot authorise v2 requests.
 
   ## Parameters
 
@@ -251,8 +277,10 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
       iex> PolicyCompiler.lookup(table, "/api/users", :GET)
       {:ok, %CompiledRule{exposure: "public", ...}}
   """
-  @spec lookup(table :: ets_table(), path :: String.t(), verb :: atom()) ::
+  @spec lookup(table :: ets_table() | PolicyV2.t(), path :: String.t(), verb :: atom()) ::
           {:ok, CompiledRule.t()} | {:error, :no_match}
+  def lookup(%PolicyV2{}, _, _), do: {:error, :no_match}
+
   def lookup(table, path, verb) when is_atom(verb) do
     # Exact route > a single matching regex route > global ONLY if no path matches.
     # A matched path owns its complete verb allowlist. Missing verbs are denied,
@@ -444,7 +472,15 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
       iex> PolicyCompiler.stats(table)
       %{total_rules: 5, global_rules: 3, exact_routes: 1, regex_routes: 1, route_rules: 2, verbs: [:GET, :POST]}
   """
-  @spec stats(table :: ets_table()) :: map()
+  @spec stats(table :: ets_table() | PolicyV2.t()) :: map()
+  def stats(%PolicyV2{rules: rules}) do
+    count = map_size(rules)
+    verbs = rules |> Map.values() |> Enum.map(& &1.verb) |> Enum.uniq() |> Enum.sort()
+
+    %{total_rules: count, global_rules: 0, exact_routes: count, regex_routes: 0,
+      route_rules: count, verbs: verbs}
+  end
+
   def stats(table) do
     # Read rules from the main table (exact routes + global rules).
     main_rules =

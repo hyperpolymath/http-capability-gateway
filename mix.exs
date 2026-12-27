@@ -6,7 +6,7 @@ defmodule HttpCapabilityGateway.MixProject do
   def project do
     [
       app: :http_capability_gateway,
-      version: "0.1.0-dev",
+      version: "2.0.0-alpha.1",
       elixir: "~> 1.19",
       start_permanent: Mix.env() == :prod,
       deps: deps(),
@@ -25,7 +25,7 @@ defmodule HttpCapabilityGateway.MixProject do
   # Run "mix help compile.app" to learn about applications.
   def application do
     [
-      extra_applications: [:logger],
+      extra_applications: [:logger, :crypto],
       mod: {HttpCapabilityGateway.Application, []}
     ]
   end

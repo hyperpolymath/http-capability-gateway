@@ -119,8 +119,8 @@ defmodule HttpCapabilityGateway.VeriSimDB do
         if reason != :buffer_only and state.buffer_size == 0 do
           Logger.warning("VeriSimDB unavailable, buffering audit entries")
         end
-        buffer_entry(doc_id, entry, state.buffer_size)
-        {:noreply, %{state | healthy: false, buffer_size: min(state.buffer_size + 1, @max_buffer)}}
+        buffer_entry(doc_id, entry, :ets.info(@buffer_table, :size))
+        {:noreply, %{state | healthy: false, buffer_size: :ets.info(@buffer_table, :size)}}
     end
   end
 

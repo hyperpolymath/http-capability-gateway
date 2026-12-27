@@ -44,7 +44,7 @@ defmodule HttpCapabilityGateway.PolicyValidatorTest do
 
     test "rejects policy with unsupported dsl_version" do
       invalid_policy = %{
-        "dsl_version" => "2",
+        "dsl_version" => "3",
         "governance" => %{
           "global_verbs" => ["GET"]
         }
