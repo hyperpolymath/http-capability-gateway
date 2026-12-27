@@ -232,10 +232,11 @@ defmodule HttpCapabilityGateway.BenchmarkTest do
       # Hit different exact routes so we're not just caching one entry
       {time_us, _} =
         :timer.tc(fn ->
-          for i <- 1..iterations do
+          # Consume every result and check it without retaining 50,000 rules.
+          Enum.each(1..iterations, fn i ->
             path = "/api/exact#{rem(i, 100) + 1}"
-            PolicyCompiler.lookup(table, path, :GET)
-          end
+            {:ok, %{path_pattern: ^path}} = PolicyCompiler.lookup(table, path, :GET)
+          end)
         end)
 
       avg_us = time_us / iterations

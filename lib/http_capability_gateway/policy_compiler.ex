@@ -61,7 +61,7 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
 
     @type t :: %__MODULE__{
             path_pattern: String.t(),
-            path_regex: Regex.t(),
+            path_regex: Regex.t() | nil,
             verb: atom(),
             exposure: String.t(),
             stealth_profile: String.t() | nil,
@@ -289,8 +289,12 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
       verb not in @valid_http_verbs ->
         {:error, :no_match}
 
+      match = :ets.lookup(table, {:exact, path, verb}) |> List.first() ->
+        {_, rule} = match
+        {:ok, rule}
+
       exact_path?(table, path) ->
-        lookup_rule(table, {:exact, path, verb})
+        {:error, :no_match}
 
       true ->
         regex_table =
@@ -388,14 +392,13 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
       # DSL v1: route.verbs is a list of verb strings
       route_verbs = Map.get(route, "verbs", [])
 
-      # Compile the regex pattern
-      case Regex.compile(path_pattern) do
-        {:ok, path_regex} ->
-          # Detect whether this is a literal path (no regex metacharacters).
-          # Literal paths go into the main table for O(1) exact lookup;
-          # regex patterns go into the dedicated regex table for Tier 2 scans.
-          is_literal = not Regex.match?(~r/[\[\](){}.*+?^$|\\]/, path_pattern)
+      # Literal hits never need regex matching. Avoid compiling and copying
+      # an unused Regex struct out of ETS on every exact lookup.
+      is_literal = not Regex.match?(~r/[\[\](){}.*+?^$|\\]/, path_pattern)
+      compiled = if is_literal, do: {:ok, nil}, else: Regex.compile(path_pattern)
 
+      case compiled do
+        {:ok, path_regex} ->
           # Compile each verb for this route
           Enum.reduce(route_verbs, acc, fn verb_str, verb_acc ->
             verb_atom = safe_verb_atom(verb_str)
