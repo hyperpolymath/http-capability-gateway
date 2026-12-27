@@ -25,9 +25,16 @@ defmodule HttpCapabilityGateway.CircuitBreakerTest do
       _pid -> :ok
     end
 
-    # Short half-open timer for tests. This affects ALL test runs since
-    # the config is application-wide; we choose a value short enough to
-    # keep tests fast but long enough to observe transitions.
+    # Keep this short timer and three-failure threshold local to this module.
+    previous = Application.fetch_env(:http_capability_gateway, :circuit_breaker)
+
+    on_exit(fn ->
+      case previous do
+        :error -> Application.delete_env(:http_capability_gateway, :circuit_breaker)
+        {:ok, config} -> Application.put_env(:http_capability_gateway, :circuit_breaker, config)
+      end
+    end)
+
     Application.put_env(:http_capability_gateway, :circuit_breaker, %{
       failure_threshold: 3,
       half_open_after_ms: 200

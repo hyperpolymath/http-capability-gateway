@@ -41,8 +41,6 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
 
   alias HttpCapabilityGateway.{Gateway, PolicyCompiler}
 
-  @backend_port 19_876
-  @backend_url "http://localhost:#{@backend_port}"
   @capture_table :e2e_boj_seam_capture
 
   # Stand-in for BoJ's unified Zig API gnosis handler. Captures every
@@ -91,15 +89,18 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
       {:heir, owner, :no_state}
     ])
 
-    {:ok, _pid} = Plug.Cowboy.http(MockBoj, [], port: @backend_port)
+    ref = make_ref()
+    {:ok, _pid} = Plug.Cowboy.http(MockBoj, [], ip: {127, 0, 0, 1}, port: 0, ref: ref)
+    previous = Application.get_env(:http_capability_gateway, :backend_url)
 
     HttpCapabilityGateway.RateLimiter.init([])
     HttpCapabilityGateway.K9Contract.init()
 
-    Application.put_env(:http_capability_gateway, :backend_url, @backend_url)
+    Application.put_env(:http_capability_gateway, :backend_url, "http://127.0.0.1:#{:ranch.get_port(ref)}")
 
     on_exit(fn ->
-      Plug.Cowboy.shutdown(MockBoj.HTTP)
+      Application.put_env(:http_capability_gateway, :backend_url, previous)
+      Plug.Cowboy.shutdown(ref)
       send(owner, :stop)
     end)
 
@@ -118,7 +119,7 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
         "global_verbs" => ["GET"],
         "routes" => [
           %{
-            "path" => "/health",
+            "path" => "/menu",
             "verbs" => ["GET"],
             "exposure" => "public",
             "narrative" => "Health probe; always public."
@@ -163,18 +164,23 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
     |> Enum.map(fn {_, req} -> req end)
   end
 
+  test "the gateway health probe is local" do
+    assert Gateway.call(conn(:get, "/health"), []).status == 200
+    assert captured() == []
+  end
+
   # ── Phase C / C1: case-by-case seam matrix ────────────────────────
 
   describe "public rule, untrusted client" do
     test "request reaches BoJ with the gateway-resolved trust forwarded" do
       conn =
-        conn(:get, "/health")
+        conn(:get, "/menu")
         |> Gateway.call([])
 
       assert conn.status == 200
       assert [req] = captured()
       assert req.method == "GET"
-      assert req.path == "/health"
+      assert req.path == "/menu"
       assert req.headers["x-trust-level"] == "untrusted"
       assert req.headers["x-gateway"] == "http-capability-gateway"
       assert is_binary(req.headers["x-forwarded-for"])
@@ -267,7 +273,7 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
   describe "request-id propagation across the seam" do
     test "a client-supplied X-Request-ID flows through to BoJ" do
       conn =
-        conn(:get, "/health")
+        conn(:get, "/menu")
         |> put_req_header("x-request-id", "boj-seam-trace-001")
         |> Gateway.call([])
 
@@ -277,7 +283,7 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
     end
 
     test "an absent X-Request-ID is auto-generated and still forwarded" do
-      conn = conn(:get, "/health") |> Gateway.call([])
+      conn = conn(:get, "/menu") |> Gateway.call([])
 
       assert conn.status == 200
       assert [req] = captured()
@@ -302,7 +308,7 @@ defmodule HttpCapabilityGateway.E2EBojIntegrationTest do
 
       try do
         conn =
-          conn(:get, "/health")
+          conn(:get, "/menu")
           |> put_req_header("x-trust-level", "internal")
           |> Gateway.call([])
 

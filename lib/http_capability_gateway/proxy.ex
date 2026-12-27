@@ -64,15 +64,11 @@ defmodule HttpCapabilityGateway.Proxy do
 
     - Updated Plug.Conn with backend response
   """
-  def forward(conn, rule) do
+  def forward(conn, rule, contract \\ nil) do
     backend_url = get_backend_url()
     target_url = build_target_url(backend_url, conn.request_path, conn.query_string)
 
-    Logger.info("Forwarding request",
-      target: target_url,
-      method: conn.method,
-      rule_exposure: rule.exposure
-    )
+    Logger.info("Forwarding request", method: conn.method, rule_exposure: rule.exposure)
 
     limit = Application.get_env(:http_capability_gateway, :max_request_body_bytes, 1_048_576)
 
@@ -84,14 +80,23 @@ defmodule HttpCapabilityGateway.Proxy do
       {:ok, body, conn} when byte_size(body) <= limit ->
         headers = build_backend_headers(conn)
 
-        case make_backend_request(conn.method, target_url, headers, body) do
+        timeout = if contract, do: contract.timeout_ms, else: 30_000
+        started = System.monotonic_time(:millisecond)
+
+        case make_backend_request(conn.method, target_url, headers, body, timeout) do
           {:ok, response} ->
-            send_backend_response(conn, response)
+            elapsed = System.monotonic_time(:millisecond) - started
+            conn =
+              conn
+              |> Plug.Conn.put_private(:hcg_backend, :responded)
+              |> Plug.Conn.put_private(:hcg_backend_status, response.status)
+            finish_response(conn, response, contract, elapsed)
 
           {:error, reason} ->
             Logger.error("Backend request failed", error: inspect(reason))
 
             conn
+            |> Plug.Conn.put_private(:hcg_backend, :attempted)
             |> Plug.Conn.put_resp_content_type("application/json")
             |> Plug.Conn.send_resp(
               502,
@@ -106,6 +111,28 @@ defmodule HttpCapabilityGateway.Proxy do
         conn
         |> Plug.Conn.put_resp_header("connection", "close")
         |> Plug.Conn.send_resp(413, "Payload Too Large")
+    end
+  end
+
+  # Decide the SLA outcome before committing any backend headers or body.
+  defp finish_response(conn, response, nil, _), do: send_backend_response(conn, response)
+
+  defp finish_response(conn, response, contract, elapsed) do
+    alias HttpCapabilityGateway.K9Contract
+
+    case K9Contract.enforce_post_proxy(contract, elapsed) do
+      {:ok, :within_sla} ->
+        send_backend_response(conn, response)
+
+      {:breach, policy, latency} ->
+        K9Contract.execute_breach_policy(contract, policy, latency)
+        conn = Plug.Conn.put_private(conn, :hcg_breach, policy)
+
+        if policy == :fallback do
+          Plug.Conn.send_resp(conn, 503, "")
+        else
+          send_backend_response(conn, response)
+        end
     end
   end
 
@@ -216,7 +243,7 @@ defmodule HttpCapabilityGateway.Proxy do
   }
 
   # Make HTTP request to backend using Req
-  defp make_backend_request(method, url, headers, body) do
+  defp make_backend_request(method, url, headers, body, timeout) do
     method_atom = Map.get(@method_atoms, String.downcase(method), :get)
 
     options = [
@@ -224,8 +251,7 @@ defmodule HttpCapabilityGateway.Proxy do
       url: url,
       headers: headers,
       body: body,
-      # 30 second timeout
-      receive_timeout: 30_000,
+      receive_timeout: timeout,
       # Never repeat writes.
       retry: false,
       # Never follow a backend redirect across the configured boundary.

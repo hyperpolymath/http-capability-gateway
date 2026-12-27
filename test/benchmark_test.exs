@@ -22,7 +22,6 @@ defmodule HttpCapabilityGateway.BenchmarkTest do
   """
 
   use ExUnit.Case, async: false
-  import Plug.Conn
   import Plug.Test
 
   alias HttpCapabilityGateway.{Gateway, PolicyCompiler, RateLimiter, CircuitBreaker}

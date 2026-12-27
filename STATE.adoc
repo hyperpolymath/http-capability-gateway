@@ -1,57 +1,41 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
 // Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 = HTTP Capability Gateway — Current State
-:date: 2026-04-16
+:date: 2026-12-27
 
-== Version
+== 2.0.0-alpha.1 development branch
 
-0.1.0-dev (pre-release)
+The v1.0.0 tag predates this branch. The prior Mix version still read
+0.1.0-dev. The new version identifies an opt-in HTTP prototype.
+There is no v2 release tag or deployment associated with this checkpoint.
 
-== CRG Grade
+== Evidence
 
-C (achieved 2026-04-04)
+* https://github.com/hyperpolymath/http-capability-gateway/actions/runs/52072593624[Baseline at ae286da]
+  ran the pre-v2 code with seed 1. Twelve properties and 263 tests produced
+  15 failures. Running the benchmark with pipeline failure propagation also
+  exposed a failing TLS fixture.
+* https://github.com/hyperpolymath/http-capability-gateway/actions/runs/52073692922[Checkpoint at 7419fd3]
+  ran 12 properties and 274 tests with seed 1 and zero failures. Both the
+  application and the six-scenario latency job completed. The relative
+  performance baseline is still in scaffold mode.
+* https://github.com/hyperpolymath/http-capability-gateway/actions/runs/52074593057[Checkpoint at 4ff131c]
+  ran 12 properties and 276 tests on each of seeds 1 and 42 with zero
+  failures. The live-swap and feedback tests ran in both orders. In a
+  fresh VM the example policy passed startup, readiness, denial and
+  missing-backend checks. The six benchmark scenarios completed.
+* See https://github.com/hyperpolymath/http-capability-gateway/pull/147[PR 147]
+  for subsequent runs on the exact revision you intend to ship.
 
-== What Exists
+== Limits and next gates
 
-=== Elixir Modules (19)
+See link:docs/http-policy-v2.adoc[the observer model and test instructions].
+The alpha covers one gateway and one configured unary HTTP backend.
+Independent replicas, the external proxy chain, timing and durable receipt
+delivery still need evidence. The dashboard and metrics routes are closed
+on the v2 listener.
 
-Core gateway pipeline, policy loader/validator/compiler, rate limiter,
-circuit breaker, proxy, GraphQL handler, gRPC handler, protocol router,
-structured logging, Minikaran anomaly detection, VeriSimDB audit client,
-SafeTrust (formally specified trust hierarchy), K9 service contracts.
-
-=== FFI
-
-* 2 Zig parsers: `ffi/zig/graphql/parser.zig`, `ffi/zig/grpc/parser.zig`
-* 2 Idris2 ABI modules: `src/abi/Protocol.idr`, `src/abi/Types.idr`
-
-=== Tests
-
-* 7 unit test files covering: gateway, policy_compiler, policy_loader,
-  policy_validator, policy_property, performance, http_capability_gateway
-* 0 integration tests
-* 0 end-to-end tests
-* 0 security tests
-* 0 benchmarks
-
-== What's Missing (P0 Release Blockers)
-
-See `ROADMAP.adoc` for full details. Summary:
-
-1. Security tests (request sanitization, header handling, SSRF, capability tokens)
-2. End-to-end tests (request lifecycle, policy hot-reload, upstream proxy)
-3. Benchmarks
-4. Real fuzz harness (placeholder exists, not real)
-
-== Authoritative Documents
-
-* `ROADMAP.adoc` — Current roadmap (canonical)
-* `TEST-NEEDS.md` — Test gap analysis
-* `PROOFS_NEEDED.md` — Formal proof gap analysis
-* `docs/perf-contract.md` — Phase D published-latency contract (scaffold, standards#99)
-* `.machine_readable/STATE.a2ml` — Machine-readable state
-
-== Historical Documents
-
-* `IMPLEMENTATION-ROADMAP.md` — Written before code existed; no longer reflects reality
-* `ROADMAP-v2.md` — Aspirational v2 feature list; not current work
+The shared Proven workflow still needs a released immutable pin. Check
+link:docs/RELEASE-CRITERIA.adoc[the release checklist], deployment acceptance,
+the security scan and environment checks before signing a tag.
+The April roadmap and older machine-readable estimates are historical.

@@ -2,7 +2,7 @@
 # Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 defmodule HttpCapabilityGateway.PolicyLoader do
   @moduledoc """
-  Loads Verb Governance Spec (DSL v1) from YAML content, file, or BoJ catalog.
+  Loads DSL v1 or v2 from one YAML mapping. The BoJ catalog emits v1.
 
   ## Static mode (YAML file)
 
@@ -44,23 +44,31 @@ defmodule HttpCapabilityGateway.PolicyLoader do
         {:error, "Empty policy"}
 
       true ->
-        case YamlElixir.read_from_string(trimmed) do
-          {:ok, %{} = policy} ->
-            Logger.info("Policy parsed from YAML content", service: get_in(policy, ["service", "name"]))
-            {:ok, policy}
-
-          {:ok, [first | _]} when is_map(first) ->
-            Logger.info("Policy parsed (first document used)", service: get_in(first, ["service", "name"]))
-            {:ok, first}
+        case YamlElixir.read_all_from_string(trimmed) do
+          {:ok, [%{} = policy]} ->
+            # Keep YAML sequences distinct from empty maps. A second
+            # pair-preserving pass rejects duplicate keys before activation.
+            with {:ok, [pairs]} <- YamlElixir.read_all_from_string(trimmed, maps_as_keywords: true) do
+              if unique_keys?(pairs), do: {:ok, policy}, else: {:error, "Duplicate YAML key"}
+            end
 
           {:ok, _} ->
-            {:error, "Policy must be a map"}
+            {:error, "Policy must be a map in a single YAML document"}
 
           {:error, reason} ->
             {:error, "YAML parsing error: #{inspect(reason)}"}
         end
     end
   end
+
+  defp unique_keys?([{_, _} | _] = pairs) do
+    keys = Enum.map(pairs, &elem(&1, 0))
+    length(keys) == MapSet.size(MapSet.new(keys)) and
+      Enum.all?(pairs, fn {_, value} -> unique_keys?(value) end)
+  end
+
+  defp unique_keys?(items) when is_list(items), do: Enum.all?(items, &unique_keys?/1)
+  defp unique_keys?(_), do: true
 
   @doc """
   Loads policy from disk and parses the YAML content.

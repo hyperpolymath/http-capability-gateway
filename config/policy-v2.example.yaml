@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: MPL-2.0
+# Static HTTP example. Select explicitly with POLICY_PATH.
+dsl_version: "2"
+governance:
+  routes:
+    - id: menu
+      capability: catalog.read
+      path: /menu
+      verb: GET
+      exposure: public
+    - id: list
+      capability: cartridges.read
+      path: /cartridges
+      verb: GET
+      exposure: authenticated
+    - id: invoke-demo
+      capability: demo.invoke
+      path: /cartridge/demo/invoke
+      verb: POST
+      exposure: internal

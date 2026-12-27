@@ -16,6 +16,21 @@ https://semver.org/spec/v2.0.0.html[Semantic Versioning].
 
 === [Unreleased]
 
+==== Gateway 2.0.0-alpha.1 development milestone
+
+* Added opt-in DSL v2 exact bindings, immutable policy snapshots, a single
+  access-denial response and private decision receipts.
+* Added live gateway/backend comparisons, K9 preflight and post-proxy tests,
+  and a separate full-suite CI job.
+* V1 routes inherit the policy's default stealth profile when enabled.
+  A trust-specific code takes priority over an exposure fallback.
+* YAML input now requires a single mapping with unique keys. Replace
+  top-level lists and multi-document files before upgrading.
+* Contract receive timeouts apply to proxy calls. A late fallback is decided
+  before any response is sent. The audit writer disables retries and redirects
+  and reads current queue occupancy before appending to the fallback buffer.
+* Updated the HTTP dependency lock and repaired the TLS and Benchee fixtures.
+
 ==== Added
 
 * feat(perf): Phase D benchmark harness scaffold (standards#99 / #91

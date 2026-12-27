@@ -44,6 +44,19 @@ defmodule Bench.Compare do
     end
   end
 
+  # benchee_json 1.x emits one object per scenario. Ignore sample arrays
+  # and non-time metrics. Keep supporting archived statistics envelopes.
+  defp compare(scenarios, baseline) when is_list(scenarios) do
+    stats =
+      Map.new(scenarios, fn
+        %{"name" => name, "run_time_data" => %{"statistics" => stats}}
+        when is_binary(name) and is_map(stats) -> {name, stats}
+      end)
+
+    if map_size(stats) != length(scenarios), do: raise("duplicate benchmark scenario")
+    compare(%{"statistics" => stats}, baseline)
+  end
+
   defp compare(results, baseline) do
     status = Map.get(baseline, "_status", "unknown")
     tolerance = Map.get(baseline, "tolerance", %{})

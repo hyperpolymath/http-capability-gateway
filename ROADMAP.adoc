@@ -2,7 +2,19 @@
 // Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 = HTTP Capability Gateway Roadmap
 
-== Current Status (2026-04-16)
+== Current development (2026-12-27)
+
+* Core alpha — opt-in exact HTTP policy, bounded audit projection and
+  same-request comparison. See link:docs/http-policy-v2.adoc[the contract]
+  and link:STATE.adoc[executed evidence].
+* Next alpha — repeat the comparison through a terminating reverse proxy and
+  two independent gateway instances. Include policy disagreement, restart,
+  fallback and log visibility in the acceptance matrix.
+* Beta — demonstrate operational rollback, bounded audit loss behaviour,
+  transport and latency acceptance on the intended deployment. Record
+  real workload baselines and satisfy the existing release checklist.
+
+== Historical v0.1 plan (2026-04-16)
 
 Version 0.1.0-dev. CRG grade C (achieved 2026-04-04).
 

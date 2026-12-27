@@ -5,11 +5,18 @@
 ;; This file tracks the current state of the project using S-expressions.
 
 (state
-  (version . "0.1.0-dev")
-  (phase . "Pre-release verification")
-  (updated . "2026-09-19")
+  (version . "2.0.0-alpha.1")
+  (phase . "Opt-in HTTP policy v2 prototype")
+  (updated . "2026-12-27")
   (status . "active")
 
+  (http-v2-checkpoint
+    (revision . "4ff131ce4ff454c0900c7427285dfb0e645ac6df")
+    (evidence . "GitHub Actions 52074593057, seeds 1 and 42, 12 properties and 276 tests per seed, 0 failures, v2 boot passed")
+    (contract . "docs/http-policy-v2.adoc")
+    (release . "untagged development branch"))
+
+  ;; Historical September 2026 baseline.
   (local-ordered-checkpoint
     (status . "Uncommitted strict-policy and unary-proxy corrections; not upstream or deployed")
     (baseline . "19b343c1e9b7c61668c60887369783d12a486f41")
@@ -20,11 +27,11 @@
 
   (project
     (name . "http-capability-gateway")
-    ;; 19 Elixir modules implemented, 7 unit test files, 2 Zig FFI parsers,
+    ;; Historical estimate only. 19 Elixir modules implemented, 7 unit test files, 2 Zig FFI parsers,
     ;; 2 Idris2 ABI modules. Core gateway, policy pipeline, rate limiter,
     ;; circuit breaker, and proxy are functional. CRG grade C achieved.
     ;; Historical percentage/grade are not release acceptance. Current blockers
-    ;; and executed test evidence are recorded in local-ordered-checkpoint above.
+    ;; and executed test evidence are tracked in STATE.adoc.
     (completion . 55)
     (crg-grade . "C")
     (crg-date . "2026-04-04"))

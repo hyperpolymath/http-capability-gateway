@@ -1,0 +1,168 @@
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= HTTP policy v2
+:toc: macro
+
+This experimental policy governs access to literal HTTP operations on a
+single backend. DSL v1 remains available. The version string selects the
+policy, so an existing v1 service does not acquire v2 behaviour on upgrade.
+
+toc::[]
+
+== What is observable?
+
+Consider two policy revisions. A route is absent in the first. In the
+second, the same operation requires internal trust. For an untrusted caller
+that passes the global rate limiter, the public observation in both cases
+is the tuple of HTTP status, headers excluding Date, and body bytes. The
+wire test sends the same request through Cowboy under each revision. It
+checks equal observations, an empty 404, no-store caching and zero messages
+at a second, instrumented Cowboy listener. A positive control exercises
+the backend with an explicitly trusted peer.
+
+[cols="2,2,2,1",options="header"]
+|===
+|Condition |HTTP result |Private reason |Backend
+|Missing binding or unsupported method reaching Plug |Empty 404 |unmatched |No
+|Trust below route threshold |Empty 404 |insufficient_trust |No
+|Trust below K9 threshold |Empty 404 |contract_trust |No
+|Global rate limit |429 |rate_limited |No
+|K9 capacity exhausted |429 |contract_rate_limited |No
+|Authorised, circuit open |Empty 503 |circuit_open |No
+|Authorised, no configured backend |Empty 503 |no_backend |No
+|Rejected request body |400 or 413 |invalid_body |No
+|Attempted transport failure |502 |transport_error |Attempted
+|Backend replied |Backend response, or empty 503 on SLA fallback |backend_response |Replied
+|===
+
+The projection covers access refusal. It says nothing about timing,
+packet sizes below HTTP, ordering of headers, parser-generated errors,
+upstream caches, correlated logs or observers who can read telemetry.
+A handler that can inspect the receipt can distinguish both worlds.
+Treat a receipt as privileged information. No formal noninterference
+or end-to-end privacy proof is claimed.
+
+== Run and verify
+
+Use Elixir 1.19 with OTP 28. From the repository root, run the isolated
+experiment with loopback listeners and test-only audit storage.
+
+[source,shell]
+----
+MIX_ENV=test mix deps.get --only test
+MIX_ENV=test mix compile --warnings-as-errors
+mix test test/policy_v2_test.exs test/governance_v2_wire_test.exs --seed 1
+MIX_ENV=test mix run --no-start scripts/check_v2_boot.exs
+mix test --seed 1
+mix test --seed 42
+----
+
+For a development instance with your own local HTTP backend, unset
+`BOJ_CARTRIDGES_ROOT` and any application-level catalog root first.
+Catalog mode has startup precedence and still builds v1. Keep the listener
+on an isolated development network. The standard listener may bind to all
+interfaces.
+
+[source,shell]
+----
+mix deps.get
+POLICY_PATH=config/policy-v2.example.yaml BACKEND_URL=http://127.0.0.1:8081 PORT=4000 mix run --no-halt
+----
+
+== Policy language
+
+See link:../config/policy-v2.example.yaml[the complete example]. Use one
+YAML mapping with unique keys. Quote the string `"2"`. Only `dsl_version`
+and `governance.routes` are admitted. The list may contain 0 to 256
+entries. An empty list denies all governed requests.
+
+[source,yaml]
+----
+dsl_version: "2"
+governance:
+  routes:
+    - id: list
+      capability: cartridges.read
+      path: /cartridges
+      verb: GET
+      exposure: authenticated
+----
+
+* Each entry has exactly those five fields. IDs are unique. IDs and
+  capability labels match `[a-z][a-z0-9_.:-]{0,63}`. A capability names
+  the operation for audit. Possession of the string grants no authority.
+* Each path and method pair is unique. Allowed methods are GET, POST,
+  PUT, DELETE, PATCH, HEAD and OPTIONS. HEAD needs its own binding.
+* Use literal ASCII paths up to 1024 bytes including the initial slash.
+  Each segment contains letters, digits, underscore, tilde, dot or hyphen.
+  Only the root can end in a slash. Empty segments, dot segments, regexes,
+  percent escapes, query strings and fragments are excluded from bindings.
+  Matching uses the request path received by Plug. The backend remains
+  responsible for query, body, object and tenant permissions.
+* Exposure is `public`, `authenticated` or `internal`. The existing SafeTrust
+  order applies. The exact GET probes `/health` and `/ready` are local.
+  Readiness indicates an installed policy. It does not test the backend.
+  Those paths, `/metrics` and `/api/v1/minikaran` are reserved. The latter
+  two are unavailable on the v2 listener.
+* Activate a validated policy through the application loader or
+  `PolicyCompiler.compile/2`. A failed v2 compilation leaves the active
+  revision unchanged. A v2 request keeps its snapshot across a policy
+  swap. This is a process-local guarantee. The file is read at startup.
+  No file watcher, cross-node consensus or live revocation is implied.
+
+== Trust and placement
+
+Place the gateway between a trusted HTTP terminator and a backend reachable
+only through the gateway. Authenticate clients at that boundary. Discard
+client-supplied trust headers at the edge before writing one canonical
+value. Restrict direct network access to both the gateway and backend.
+
+In header mode v2 starts with no trusted peers, including loopback. Set
+`:trusted_proxies` to exact peer IP strings or use comma-separated
+`TRUSTED_PROXIES` in production. A single header from that peer can carry
+`authenticated` or `internal`. Unknown sources and ambiguous headers fall
+back to untrusted. The v1 stripping override has no effect here. In mTLS
+mode the existing certificate resolver supplies the trust level.
+Restrict plaintext listeners separately when using TLS. V2 removes incoming
+forwarding and identity headers it relies on, generates a fresh request ID,
+and uses the direct peer for rate accounting. A shared proxy can therefore
+share a rate bucket across clients.
+
+== Receipt and feedback
+
+Each completed governed request submits a best-effort VeriSimDB event and
+emits `[:http_capability_gateway, :decision_receipt]` with count 1.
+The `hcg.decision.v2` metadata carries the generated request ID, policy
+digest, rule ID and capability if known, allowlisted verb or unknown,
+trust, action, reason, HTTP status, backend progress, backend status and
+K9 breach if any. Raw request paths, queries, headers, addresses and
+client request IDs are excluded from the receipt. Other logs and metrics
+have their own privacy boundaries.
+
+The digest covers a version marker and sorted path, method, rule ID,
+capability and exposure tuples in deterministic Erlang external term
+format. It identifies the HTTP policy alone. K9 state, peer configuration
+and backend health may change independently. The digest is unsigned.
+The existing audit sink is asynchronous and can lose entries when full
+or on process loss. It provides no durable delivery guarantee.
+
+After trust and K9 admission, a backend response of 500 or higher, a
+fallback 503 or a transport failure feeds the circuit breaker. A response
+below 500 records success. With default settings five consecutive failures
+open the circuit. An open circuit rejects authorised calls. It cannot
+raise trust, grant a new binding or redirect to another backend. The
+feedback test observes the trip and a controlled reset. The timer and
+half-open behaviour have separate state-machine tests.
+
+== Migration and rollback
+
+Inventory existing regex and global permissions before migrating. Expand
+only the operations that should remain exposed. Retain the last working v1
+file and binary. Test both in isolation, including the local probes, before
+switching traffic. Revert the binary and policy together if necessary.
+A rollback to v1 also restores its disclosure and proxy-trust semantics.
+
+Before deployment repeat the wire comparison through the intended reverse
+proxy, with a second independently started gateway, divergent revisions,
+and audit sink loss. Verify frontend caching, credential redaction and
+latency distributions separately. The current experiment makes no claims
+about DNS, packet queues, hop limits or routing.

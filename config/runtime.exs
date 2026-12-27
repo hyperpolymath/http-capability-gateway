@@ -5,6 +5,11 @@ import Config
 # Runtime configuration for production releases
 # These values are read from environment variables at runtime, not compile time
 if config_env() == :prod do
+  if peers = System.get_env("TRUSTED_PROXIES") do
+    config :http_capability_gateway, :trusted_proxies,
+      peers |> String.split(",", trim: true) |> Enum.map(&String.trim/1)
+  end
+
   config :http_capability_gateway,
     policy_path: System.fetch_env!("POLICY_PATH"),
     backend_url: System.get_env("BACKEND_URL"),

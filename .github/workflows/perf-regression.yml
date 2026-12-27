@@ -35,6 +35,34 @@ permissions:
   contents: read
   pull-requests: write # Required to post the regression-report comment.
 jobs:
+  test:
+    name: HTTP gateway tests
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Setup Elixir/OTP
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.18.2
+        with:
+          # Pinned to match .tool-versions; bump both together.
+          elixir-version: '1.19'
+          otp-version: '28'
+      - name: Install deps
+        run: |
+          mix local.hex --force
+          mix local.rebar --force
+          MIX_ENV=test mix deps.get --only test
+      - name: Compile and run the full suite
+        run: |
+          MIX_ENV=test mix compile --warnings-as-errors
+          mix test --seed 1
+          mix test --seed 42
+      - name: Start with the v2 example policy
+        run: MIX_ENV=test mix run --no-start scripts/check_v2_boot.exs
+
   bench:
     name: Gateway latency benchmark
     runs-on: ubuntu-latest
@@ -65,9 +93,11 @@ jobs:
       - name: Compile
         run: mix compile --warnings-as-errors
       - name: Run benchmark harness
+        shell: bash
         run: mix run bench/gateway_latency.exs | tee bench/console.log
       - name: Compare against baseline
         id: compare
+        shell: bash
         run: |
           # bench/compare.exs writes the markdown table to stdout and
           # exits non-zero on regression (active mode) or zero (scaffold mode).

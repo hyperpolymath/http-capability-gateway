@@ -262,7 +262,7 @@ defmodule HttpCapabilityGateway.SecurityTest do
     test "Host header does not influence backend routing" do
       conn =
         conn(:get, "/api/users")
-        |> put_req_header("host", "169.254.169.254")
+        |> Map.replace!(:host, "169.254.169.254")
         |> Gateway.call([])
 
       assert conn.status in [200, 403, 404, 502]

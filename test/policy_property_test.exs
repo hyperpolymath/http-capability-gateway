@@ -25,7 +25,7 @@ defmodule HttpCapabilityGateway.PolicyPropertyTest do
               max_runs: 20
             ) do
         routes =
-          for i <- 1..route_count do
+          for i <- 1..route_count//1 do
             route_verbs =
               Enum.take_random(@valid_http_verbs, Enum.random(1..length(@valid_http_verbs)))
 
@@ -128,7 +128,7 @@ defmodule HttpCapabilityGateway.PolicyPropertyTest do
               max_runs: 20
             ) do
         routes =
-          for i <- 1..route_count do
+          for i <- 1..route_count//1 do
             %{
               "path" => "/path#{i}",
               "verbs" => Enum.take_random(@valid_http_verbs, Enum.random(1..4)),

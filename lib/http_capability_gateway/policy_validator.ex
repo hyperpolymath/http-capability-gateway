@@ -2,7 +2,7 @@
 # Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 defmodule HttpCapabilityGateway.PolicyValidator do
   @moduledoc """
-  Validates DSL v1 policy structure and content.
+  Validates v1 policies and delegates v2 validation to the exact-route compiler.
   """
 
   require Logger
@@ -10,6 +10,13 @@ defmodule HttpCapabilityGateway.PolicyValidator do
   @valid_http_verbs ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
 
   @spec validate(policy :: map()) :: :ok | {:error, String.t()}
+  def validate(%{"dsl_version" => "2"} = policy) do
+    case HttpCapabilityGateway.PolicyV2.compile(policy) do
+      {:ok, _snapshot} -> :ok
+      {:error, _} = error -> error
+    end
+  end
+
   def validate(policy) when is_map(policy) do
     with nil <- validate_dsl_version(policy),
          nil <- validate_governance(policy),
@@ -30,9 +37,9 @@ defmodule HttpCapabilityGateway.PolicyValidator do
   defp validate_dsl_version(%{"dsl_version" => "1"}), do: nil
 
   defp validate_dsl_version(%{"dsl_version" => other}) when is_binary(other),
-    do: "dsl_version: must be \"1\""
+    do: "dsl_version: must be \"1\" or \"2\""
 
-  defp validate_dsl_version(_), do: "dsl_version: must be present and equal to \"1\""
+  defp validate_dsl_version(_), do: "dsl_version: must be present as a string"
 
   defp validate_governance(%{"governance" => governance}) when is_map(governance) do
     with nil <- validate_global_verbs(governance),

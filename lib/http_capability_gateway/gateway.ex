@@ -43,6 +43,8 @@ defmodule HttpCapabilityGateway.Gateway do
   alias HttpCapabilityGateway.K9Contract
   alias HttpCapabilityGateway.Minikaran
   alias HttpCapabilityGateway.PolicyCompiler
+  alias HttpCapabilityGateway.PolicyV2
+  alias HttpCapabilityGateway.GovernanceV2
   alias HttpCapabilityGateway.Proxy
   alias HttpCapabilityGateway.RateLimiter
   alias HttpCapabilityGateway.SafeTrust
@@ -96,13 +98,51 @@ defmodule HttpCapabilityGateway.Gateway do
     "OPTIONS" => :OPTIONS
   }
 
-  plug(Plug.Logger)
   plug(:security_headers)
+  plug(:select_policy)
+  plug(Plug.Logger)
   plug(:strip_untrusted_headers)
   plug(:extract_trust)
   plug(RateLimiter)
   plug(:match)
   plug(:dispatch)
+
+  # Pin one revision before reading trust or dispatching local endpoints.
+  # The v2 pipeline halts here, before the v1 request logger and router.
+  defp select_policy(conn, _) do
+    policy = Application.get_env(:http_capability_gateway, :policy_table)
+    conn = put_private(conn, :hcg_policy, policy)
+
+    case policy do
+      %PolicyV2{} -> govern(conn, policy)
+      _ -> conn
+    end
+  end
+
+  defp govern(conn, policy) do
+    header = Application.get_env(:http_capability_gateway, :trust_level_header, "x-trust-level")
+    source = Application.get_env(:http_capability_gateway, :trust_level_source, "header")
+    peers = Application.get_env(:http_capability_gateway, :trusted_proxies, [])
+    ip = conn.remote_ip |> :inet.ntoa() |> to_string()
+
+    trust =
+      case {source, get_req_header(conn, header)} do
+        {"mtls", _} -> extract_trust_level_from_cert(conn)
+        {"header", [level]} when is_list(peers) -> if ip in peers, do: level, else: "untrusted"
+        _ -> "untrusted"
+      end
+
+    conn
+    |> delete_req_header(header)
+    |> delete_req_header("x-trust-level")
+    |> delete_req_header("x-request-id")
+    |> delete_req_header("forwarded")
+    |> delete_req_header("x-forwarded-for")
+    |> assign(:trust_level, SafeTrust.parse_trust(trust))
+    |> assign(:request_id, generate_request_id())
+    |> GovernanceV2.call(policy)
+    |> halt()
+  end
 
   # Security headers applied to ALL responses (including health/metrics).
   #
@@ -283,6 +323,17 @@ defmodule HttpCapabilityGateway.Gateway do
   atom table exhaustion from String.to_existing_atom/1, both of which are DoS vectors.
   """
   def handle_request(conn) do
+    policy_table = Map.get_lazy(conn.private, :hcg_policy, fn ->
+      Application.get_env(:http_capability_gateway, :policy_table)
+    end)
+
+    case policy_table do
+      %PolicyV2{} -> conn |> security_headers([]) |> govern(policy_table)
+      _ -> handle_v1(conn, policy_table)
+    end
+  end
+
+  defp handle_v1(conn, policy_table) do
     start_time = System.monotonic_time()
     request_id = get_request_id(conn)
     conn = Plug.Conn.assign(conn, :request_id, request_id)
@@ -338,11 +389,6 @@ defmodule HttpCapabilityGateway.Gateway do
           verb: verb,
           trust_level: trust_level
         )
-
-        # Get compiled policy table from application environment.
-        # This reference is set by PolicyCompiler.compile/2 and updated
-        # atomically during policy reloads (see Fix 3: atomic swap pattern).
-        policy_table = Application.get_env(:http_capability_gateway, :policy_table)
 
         if is_nil(policy_table) do
           # Policy not loaded - return 503 Service Unavailable.
@@ -481,39 +527,7 @@ defmodule HttpCapabilityGateway.Gateway do
         # K9 contract found — enforce pre-proxy constraints.
         case K9Contract.enforce_pre_proxy(contract, trust_level) do
           :ok ->
-            # Pre-proxy passed — forward with timing measurement.
-            proxy_start = System.monotonic_time(:millisecond)
-            result_conn = Proxy.forward(conn, rule)
-            proxy_end = System.monotonic_time(:millisecond)
-            latency_ms = proxy_end - proxy_start
-
-            # Post-proxy: check latency against contract SLA.
-            case K9Contract.enforce_post_proxy(contract, latency_ms) do
-              {:ok, :within_sla} ->
-                # Contract fulfilled — return the proxied response as-is.
-                result_conn
-
-              {:breach, breach_policy, actual_latency} ->
-                # Contract breached — execute breach policy.
-                K9Contract.execute_breach_policy(contract, breach_policy, actual_latency)
-
-                case breach_policy do
-                  :fallback ->
-                    # Fallback: return a degraded response instead of the slow one.
-                    conn
-                    |> put_resp_content_type("application/json")
-                    |> send_resp(503, Jason.encode!(%{
-                      error: "Service Degraded",
-                      message: "Response exceeded SLA (#{actual_latency}ms > #{contract.max_latency_ms}ms)",
-                      contract_id: contract.contract_id
-                    }))
-
-                  _other ->
-                    # For :log, :alert, :circuit_break — return the actual response.
-                    # The breach has been recorded; the response is still valid data.
-                    result_conn
-                end
-            end
+            Proxy.forward(conn, rule, contract)
 
           {:error, :trust_insufficient} ->
             # Trust level doesn't meet contract minimum — deny with 403.
@@ -807,8 +821,8 @@ defmodule HttpCapabilityGateway.Gateway do
 
   # Get stealth status code for trust level and exposure
   defp get_stealth_code(profile, trust_level, exposure) do
-    # Try to get specific code for this exposure level, fallback to trust level
-    profile[exposure] || profile[trust_level] || 404
+    # Profiles are keyed by caller trust. Exposure is a legacy fallback.
+    profile[trust_level] || profile[exposure] || 404
   end
 
   # Get generic message for stealth status code
@@ -920,6 +934,9 @@ defmodule HttpCapabilityGateway.Gateway do
         conn
         |> put_resp_content_type("application/json")
         |> send_resp(503, Jason.encode!(response))
+
+      match?(%PolicyV2{}, policy_table) ->
+        conn |> put_resp_content_type("application/json") |> send_resp(200, ~s({"status":"ready"}))
 
       :ets.whereis(policy_table) == :undefined ->
         # ETS table doesn't exist

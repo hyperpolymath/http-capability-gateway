@@ -2,7 +2,6 @@
 # Copyright (c) Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
 defmodule HttpCapabilityGateway.PerformanceTest do
   use ExUnit.Case, async: false
-  import Plug.Conn
   import Plug.Test
 
   alias HttpCapabilityGateway.{Gateway, PolicyCompiler}
