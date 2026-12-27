@@ -11,8 +11,8 @@
   (status . "active")
 
   (http-v2-checkpoint
-    (revision . "7419fd394449af154a929856afaf17d4023a72b0")
-    (evidence . "GitHub Actions 52073692922, seed 1, 12 properties, 274 tests, 0 failures")
+    (revision . "4ff131ce4ff454c0900c7427285dfb0e645ac6df")
+    (evidence . "GitHub Actions 52074593057, seeds 1 and 42, 12 properties and 276 tests per seed, 0 failures, v2 boot passed")
     (contract . "docs/http-policy-v2.adoc")
     (release . "untagged development branch"))
 

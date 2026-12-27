@@ -35,31 +35,6 @@ permissions:
   contents: read
   pull-requests: write # Required to post the regression-report comment.
 jobs:
-  lock-preview:
-    name: Generate shared workflow pins for review
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Verify the GitHub actions-lock CLI
-        run: |
-          curl --fail --silent --show-error --location https://github.com/github/gh-actions-lock/releases/download/v0.5.1/linux-amd64 -o "$RUNNER_TEMP/actions-lock"
-          echo "94009f287cfcc046ff371824824c203a8a44c981ca2dac344052744897c29c3a  $RUNNER_TEMP/actions-lock" | sha256sum -c -
-          chmod 755 "$RUNNER_TEMP/actions-lock"
-      - name: Resolve only the three renamed callers
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          "$RUNNER_TEMP/actions-lock" .github/workflows/{governance,hypatia-scan,mirror}.yml
-          git diff --exit-code -- .github/workflows/{governance,hypatia-scan,mirror}.yml
-          echo "BEGIN_GENERATED_LOCK"
-          cat .github/workflows/actions.lock
-          echo "END_GENERATED_LOCK"
-
   test:
     name: HTTP gateway tests
     permissions:

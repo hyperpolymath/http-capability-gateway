@@ -19,9 +19,13 @@ There is no v2 release tag or deployment associated with this checkpoint.
   ran 12 properties and 274 tests with seed 1 and zero failures. Both the
   application and the six-scenario latency job completed. The relative
   performance baseline is still in scaffold mode.
-* https://github.com/hyperpolymath/http-capability-gateway/pull/147[PR 147]
-  tracks later runs and the additional live-reload and circuit feedback
-  checks. Use the workflow results for the revision you intend to ship.
+* https://github.com/hyperpolymath/http-capability-gateway/actions/runs/52074593057[Checkpoint at 4ff131c]
+  ran 12 properties and 276 tests on each of seeds 1 and 42 with zero
+  failures. The live-swap and feedback tests ran in both orders. In a
+  fresh VM the example policy passed startup, readiness, denial and
+  missing-backend checks. The six benchmark scenarios completed.
+* See https://github.com/hyperpolymath/http-capability-gateway/pull/147[PR 147]
+  for subsequent runs on the exact revision you intend to ship.
 
 == Limits and next gates
 
