@@ -111,6 +111,7 @@ defmodule HttpCapabilityGateway.GovernanceV2 do
       reason: reason,
       status: conn.status,
       backend: Map.get(conn.private, :hcg_backend, :not_attempted),
+      backend_status: conn.private[:hcg_backend_status],
       breach: conn.private[:hcg_breach]
     }
 

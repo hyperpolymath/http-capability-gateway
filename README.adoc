@@ -1,5 +1,9 @@
-Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk> :toc: preamble :icons:
-font :sectnums:
+// SPDX-License-Identifier: CC-BY-SA-4.0
+= HTTP Capability Gateway
+Jonathan D.A. Jewell <j.d.a.jewell@open.ac.uk>
+:toc: preamble
+:icons: font
+:sectnums:
 
 https://opensource.org/licenses/MPL-2.0[image:https://img.shields.io/badge/License-MPL_2.0-blue.svg[License:
 MPL-2.0]]
@@ -12,27 +16,22 @@ http-capability-gateway is a lightweight, policy-driven HTTP governance
 layer that enforces a declarative, auditable model of HTTP verb exposure
 in front of existing services.
 
-This project introduces a minimal viable implementation of a new
-category: a capability gateway for HTTP. It does not replace nginx or
-Apache. Instead, it governs what they are allowed to do.
+== HTTP policy v2 (opt-in alpha)
 
-The gateway loads a Verb Governance Spec (DSL v1), validates it,
-compiles it into fast enforcement rules, and applies those rules to real
-HTTP traffic. Every decision is logged in structured form for audit and
-introspection.
+The same caller can receive an identical empty 404 for a missing route,
+an insufficient trust level and a contract trust refusal. A private decision
+receipt records which happened, which policy revision applied and whether
+the backend was contacted. The wire experiment compares status, response
+headers except Date, and body. Timing and external logs remain open.
 
-=== Current Status
+* Read link:docs/http-policy-v2.adoc[the v2 contract and experiment].
+* Start with link:config/policy-v2.example.yaml[the three-binding example].
+* See link:STATE.adoc[current evidence and release blockers].
 
-This repository contains a real Elixir gateway implementation, but it
-should currently be treated as a narrow, in-progress API governance
-layer rather than a fully proven front door for an entire site.
+== DSL v1
 
-* The core policy pipeline exists: loader, validator, compiler, gateway,
-proxy, telemetry.
-* The main remaining gaps are security depth, end-to-end verification,
-and benchmark evidence.
-* Read `+ROADMAP.adoc+`, `+TEST-NEEDS.md+`, and `+PROOFS_NEEDED.md+`
-together when judging readiness.
+The existing YAML policy and BoJ catalog keep the v1 route model.
+V2 requires explicit selection in a static policy file.
 
 It provides:
 

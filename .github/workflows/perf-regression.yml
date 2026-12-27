@@ -59,6 +59,9 @@ jobs:
         run: |
           MIX_ENV=test mix compile --warnings-as-errors
           mix test --seed 1
+          mix test --seed 42
+      - name: Start with the v2 example policy
+        run: MIX_ENV=test mix run --no-start scripts/check_v2_boot.exs
 
   bench:
     name: Gateway latency benchmark

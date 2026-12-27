@@ -86,7 +86,10 @@ defmodule HttpCapabilityGateway.Proxy do
         case make_backend_request(conn.method, target_url, headers, body, timeout) do
           {:ok, response} ->
             elapsed = System.monotonic_time(:millisecond) - started
-            conn = Plug.Conn.put_private(conn, :hcg_backend, :responded)
+            conn =
+              conn
+              |> Plug.Conn.put_private(:hcg_backend, :responded)
+              |> Plug.Conn.put_private(:hcg_backend_status, response.status)
             finish_response(conn, response, contract, elapsed)
 
           {:error, reason} ->

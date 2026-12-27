@@ -57,7 +57,7 @@ defmodule HttpCapabilityGateway.GatewayTest do
     assert conn.status in [200, 502]
   end
 
-  defp assert_denied(conn, expected_status \\ 404) do
+  defp assert_denied(conn, expected_status) do
     assert conn.status == expected_status
     assert conn.halted
   end

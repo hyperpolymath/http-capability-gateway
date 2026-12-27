@@ -22,8 +22,26 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
 
     def call(conn, owner) do
       send(owner, {:backend, conn.request_path, Map.new(conn.req_headers)})
-      if conn.query_string == "slow", do: Process.sleep(25)
-      send_resp(conn, 200, "fixture only")
+      case conn.query_string do
+        "slow" ->
+          Process.sleep(25)
+          send_resp(conn, 200, "fixture only")
+
+        "wait" ->
+          send(owner, {:waiting, self()})
+
+          receive do
+            :resume -> send_resp(conn, 200, "original revision")
+          after
+            5_000 -> send_resp(conn, 504, "test stalled")
+          end
+
+        "down" ->
+          send_resp(conn, 502, "upstream failure")
+
+        _ ->
+          send_resp(conn, 200, "fixture only")
+      end
     end
   end
 
@@ -39,6 +57,7 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
   setup do
     keys = [
       :policy_table,
+      :circuit_breaker,
       :policy_regex_table,
       :backend_url,
       :trusted_proxies,
@@ -64,6 +83,7 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
       end
     end)
 
+    Application.put_env(@app, :circuit_breaker, %{failure_threshold: 5, half_open_after_ms: 30_000})
     Application.put_env(@app, :backend_url, listen(Backend, self()))
     Application.delete_env(@app, :trusted_proxies)
     Application.put_env(@app, :trust_level_header, "x-trust-level")
@@ -193,7 +213,9 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
     contract(%{max_latency_ms: 1, breach_policy: :fallback})
     assert %{status: 503, body: ""} = request(url, @path <> "?slow")
     assert_receive {:backend, @path, _}, 2_000
-    assert_receive {:receipt, %{breach: :fallback, status: 503, backend: :responded}}, 2_000
+    assert_receive {:receipt,
+                    %{breach: :fallback, status: 503, backend: :responded, backend_status: 200}},
+                   2_000
     refute_receive {:receipt, _}
   end
 
@@ -211,6 +233,50 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
     assert_receive {:receipt, %{verb: :POST, reason: :unmatched}}, 2_000
     refute_receive {:backend, _, _}
     refute_receive {:receipt, _}
+  end
+
+  test "a reload during a backend call affects only subsequent admissions", %{url: url} do
+    old = activate([%{@rule | "exposure" => "public"}])
+    in_flight = Task.async(fn -> request(url, @path <> "?wait") end)
+    assert_receive {:backend, @path, _}, 2_000
+    assert_receive {:waiting, backend}, 2_000
+    new = activate([])
+    assert %{status: 404} = request(url, @path)
+    assert_receive {:receipt, %{reason: :unmatched, policy_digest: ^new}}, 2_000
+    send(backend, :resume)
+    assert %{status: 200, body: "original revision"} = Task.await(in_flight)
+    assert_receive {:receipt, %{action: :allow, policy_digest: ^old}}, 2_000
+    refute_receive {:backend, _, _}
+    refute_receive {:receipt, _}
+  end
+
+  test "failures close admission for authorised callers without exposing circuit state to others",
+       %{url: url} do
+    contract(%{})
+    Application.put_env(@app, :trusted_proxies, ["127.0.0.1"])
+    CircuitBreaker.reset(@server)
+
+    for _ <- 1..5 do
+      assert %{status: 502} = request(url, @path <> "?down")
+      assert_receive {:backend, @path, _}, 2_000
+      assert_receive {:receipt, %{backend: :responded, status: 502}}, 2_000
+    end
+
+    :sys.get_state(CircuitBreaker)
+    assert %{state: :open} = CircuitBreaker.status(@server)
+    assert %{status: 503} = request(url, @path)
+    assert_receive {:receipt, %{reason: :circuit_open, backend: :not_attempted}}, 2_000
+
+    Application.put_env(@app, :trusted_proxies, [])
+    assert %{status: 404} = request(url, @path)
+    assert_receive {:receipt, %{reason: :insufficient_trust}}, 2_000
+    CircuitBreaker.reset(@server)
+    assert %{status: 404} = request(url, @path)
+    assert_receive {:receipt, %{reason: :insufficient_trust}}, 2_000
+    refute_receive {:backend, _, _}
+    Application.put_env(@app, :trusted_proxies, ["127.0.0.1"])
+    assert %{status: 200} = request(url, @path)
+    assert_receive {:receipt, %{action: :allow, status: 200}}, 2_000
   end
 
   test "unknown methods yield a bounded receipt in the audit buffer" do
