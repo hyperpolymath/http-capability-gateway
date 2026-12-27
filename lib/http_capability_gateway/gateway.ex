@@ -807,8 +807,8 @@ defmodule HttpCapabilityGateway.Gateway do
 
   # Get stealth status code for trust level and exposure
   defp get_stealth_code(profile, trust_level, exposure) do
-    # Try to get specific code for this exposure level, fallback to trust level
-    profile[exposure] || profile[trust_level] || 404
+    # Profiles are keyed by caller trust. Exposure is a legacy fallback.
+    profile[trust_level] || profile[exposure] || 404
   end
 
   # Get generic message for stealth status code

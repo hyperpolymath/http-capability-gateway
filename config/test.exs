@@ -6,6 +6,8 @@ import Config
 
 # Use in-memory policy for testing (no file I/O)
 config :http_capability_gateway,
+  audit_transport: :buffer_only,
+
   # Use a test backend that doesn't actually exist
   backend_url: "http://localhost:9999",
 

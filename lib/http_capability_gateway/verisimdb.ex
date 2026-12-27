@@ -57,6 +57,17 @@ defmodule HttpCapabilityGateway.VeriSimDB do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
+  @doc "Submit a final v2 receipt through the same best-effort ledger."
+  def audit_receipt(%{schema: "hcg.decision.v2", request_id: request_id} = receipt) do
+    entry =
+      Map.merge(receipt, %{
+        id: "ts:#{System.system_time(:millisecond)}:#{request_id}",
+        timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+      })
+
+    GenServer.cast(__MODULE__, {:audit, entry})
+  end
+
   @doc "Append an allow decision to the audit log."
   def audit_allow(path, verb, trust, backend, policy_ref, latency_us) do
     entry = build_entry(:allow, path, verb, trust, backend: backend, policy_ref: policy_ref, latency_us: latency_us)
@@ -105,7 +116,9 @@ defmodule HttpCapabilityGateway.VeriSimDB do
         {:noreply, %{state | healthy: true}}
 
       {:error, reason} ->
-        Logger.warning("VeriSimDB unavailable (#{inspect(reason)}); buffering audit entry #{doc_id}")
+        if reason != :buffer_only and state.buffer_size == 0 do
+          Logger.warning("VeriSimDB unavailable, buffering audit entries")
+        end
         buffer_entry(doc_id, entry, state.buffer_size)
         {:noreply, %{state | healthy: false, buffer_size: min(state.buffer_size + 1, @max_buffer)}}
     end
@@ -130,7 +143,7 @@ defmodule HttpCapabilityGateway.VeriSimDB do
   # ---------------------------------------------------------------------------
 
   defp base_url do
-    System.get_env("VERISIMDB_URL", "http://localhost:8080")
+    Application.get_env(:http_capability_gateway, :audit_transport, System.get_env("VERISIMDB_URL", "http://localhost:8080"))
   end
 
   defp schedule_flush do
@@ -154,10 +167,13 @@ defmodule HttpCapabilityGateway.VeriSimDB do
     Enum.reduce(extras, base, fn {k, v}, acc -> Map.put(acc, k, v) end)
   end
 
+  # The test suite exercises the real fallback buffer without outbound I/O.
+  defp put_entry(:buffer_only, _id, _entry), do: {:error, :buffer_only}
+
   defp put_entry(base_url, doc_id, entry) do
     safe_id = URI.encode_www_form(doc_id)
     url = "#{base_url}/v1/#{@collection}/#{safe_id}"
-    case Req.put(url, json: entry) do
+    case Req.put(url, json: entry, retry: false, redirect: false, receive_timeout: 2_000) do
       {:ok, %{status: s}} when s in 200..299 -> :ok
       {:ok, %{status: s}} -> {:error, {:http_status, s}}
       {:error, reason} -> {:error, reason}
@@ -168,6 +184,8 @@ defmodule HttpCapabilityGateway.VeriSimDB do
     :ets.insert(@buffer_table, {doc_id, entry})
   end
   defp buffer_entry(_doc_id, _entry, _full), do: :ok
+
+  defp flush_buffer(:buffer_only), do: :ets.info(@buffer_table, :size)
 
   defp flush_buffer(base_url) do
     entries = :ets.tab2list(@buffer_table)

@@ -223,17 +223,15 @@ trust_header_conn =
 # Port choice: 19_878 — one above the D-2 loopback (19_877) so the two
 # fixtures can coexist when CI runs them back-to-back without socket
 # reuse jitter.
-# :public_key.pkix_test_data/1 returns a map with :server_config and
-# :client_config keys, each already shaped as a property list ready to
-# concat into :ssl.listen / :ssl.connect options. Empty cert-opts lists
-# tell OTP to use the default RSA key parameters; if D-4 reveals the
-# default size shifts handshake cost in a misleading direction we'll
-# pin {rsa, Size, Exp} explicitly. Map keys here are Erlang atoms, so
-# Elixir's %{atom: value} shorthand maps 1:1.
+# Use explicit P-256 keys and SHA-256 signatures for both fixture chains.
+# OTP defaults can select a curve or digest outside the TLS handshake's
+# supported signature schemes. Keep peer verification enabled at both ends.
+cert_opts = [key: {:namedCurve, :secp256r1}, digest: :sha256]
+chain = %{root: cert_opts, intermediates: [], peer: cert_opts}
 %{server_config: tls_listen_base, client_config: tls_client_base} =
   :public_key.pkix_test_data(%{
-    server_chain: %{root: [], intermediates: [], peer: []},
-    client_chain: %{root: [], intermediates: [], peer: []}
+    server_chain: chain,
+    client_chain: chain
   })
 
 tls_port = 19_878
@@ -243,6 +241,7 @@ tls_listen_opts =
     [
       verify: :verify_peer,
       fail_if_no_peer_cert: true,
+      ip: {127, 0, 0, 1},
       reuseaddr: true,
       active: false
     ]

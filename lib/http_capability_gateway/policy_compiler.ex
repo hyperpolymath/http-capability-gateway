@@ -381,7 +381,7 @@ defmodule HttpCapabilityGateway.PolicyCompiler do
                 path_regex: path_regex,
                 verb: verb_atom,
                 exposure: Map.get(route, "exposure", "public"),
-                stealth_profile: Map.get(route, "stealth_profile"),
+                stealth_profile: Map.get(route, "stealth_profile", get_stealth_enabled(policy)),
                 narrative: Map.get(route, "narrative"),
                 backend: Map.get(route, "backend"),
                 name: Map.get(route, "name", "route_#{path_pattern}_#{verb_str}"),

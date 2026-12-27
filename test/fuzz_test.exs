@@ -90,7 +90,7 @@ defmodule HttpCapabilityGateway.FuzzTest do
           route_count <- integer(0..10)
         ) do
       routes =
-        for i <- 1..route_count do
+        for i <- 1..route_count//1 do
           route_verbs = Enum.take(verbs, Enum.random(1..length(verbs)))
 
           %{
@@ -136,8 +136,8 @@ defmodule HttpCapabilityGateway.FuzzTest do
       :ok
     end
 
-    property "any method string produces a valid HTTP response (never crashes)", max_runs: 50 do
-      check all method <- http_verb_string() do
+    property "any method string produces a valid HTTP response (never crashes)" do
+      check all method <- http_verb_string(), max_runs: 50 do
         conn = conn(:get, "/api/test")
         conn = %{conn | method: method}
 
@@ -150,21 +150,21 @@ defmodule HttpCapabilityGateway.FuzzTest do
   end
 
   describe "fuzz: arbitrary trust level strings always parse safely" do
-    property "any trust string parses to a valid trust atom", max_runs: 100 do
-      check all trust_str <- trust_level_string() do
+    property "any trust string parses to a valid trust atom" do
+      check all trust_str <- trust_level_string(), max_runs: 100 do
         result = SafeTrust.parse_trust(trust_str)
         assert result in [:untrusted, :authenticated, :internal]
       end
     end
 
-    property "any exposure string parses to a valid exposure atom", max_runs: 100 do
+    property "any exposure string parses to a valid exposure atom" do
       check all exposure_str <- one_of([
               string(:printable, min_length: 0, max_length: 50),
               constant(nil),
               constant("public"),
               constant("authenticated"),
               constant("internal")
-            ]) do
+            ]), max_runs: 100 do
         result = SafeTrust.parse_exposure(exposure_str)
         assert result in [:public, :authenticated, :internal]
       end
@@ -194,8 +194,8 @@ defmodule HttpCapabilityGateway.FuzzTest do
       :ok
     end
 
-    property "any path string produces a valid HTTP response", max_runs: 50 do
-      check all path <- path_string() do
+    property "any path string produces a valid HTTP response" do
+      check all path <- path_string(), max_runs: 50 do
         conn = conn(:get, path) |> Gateway.call([])
         assert is_integer(conn.status)
         assert conn.status >= 100 and conn.status < 600
@@ -204,8 +204,8 @@ defmodule HttpCapabilityGateway.FuzzTest do
   end
 
   describe "fuzz: arbitrary policies compile without crashing" do
-    property "valid policies always compile successfully", max_runs: 30 do
-      check all policy <- valid_policy() do
+    property "valid policies always compile successfully" do
+      check all policy <- valid_policy(), max_runs: 30 do
         result = PolicyCompiler.compile(policy, delete_old: false, atomic_swap: false)
 
         case result do
@@ -255,16 +255,17 @@ defmodule HttpCapabilityGateway.FuzzTest do
       :ok
     end
 
-    property "any combination of method, path, and trust produces valid response", max_runs: 50 do
+    property "any combination of method, path, and trust produces valid response" do
       check all method <- http_verb_string(),
                 path <- path_string(),
-                trust <- trust_level_string() do
+                trust <- trust_level_string(), max_runs: 50 do
         conn = conn(:get, path)
         conn = %{conn | method: method}
 
         conn =
           if trust do
-            Plug.Conn.put_req_header(conn, "x-trust-level", trust)
+            # Inject arbitrary bytes after parsing. Plug rejects some in its test builder.
+            %{conn | req_headers: [{"x-trust-level", trust} | conn.req_headers]}
           else
             conn
           end
