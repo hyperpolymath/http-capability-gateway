@@ -8,7 +8,25 @@ defmodule HttpCapabilityGateway.PerformanceTest do
 
   @moduletag :performance
 
+  defmodule Backend do
+    def init(opts), do: opts
+    def call(conn, _), do: Plug.Conn.send_resp(conn, 200, "ok")
+  end
+
   setup_all do
+    # Count completed requests to an actual loopback backend. A connection
+    # refusal, denial or rate-limit response must never inflate throughput.
+    previous = Application.get_env(:http_capability_gateway, :backend_url)
+    ref = make_ref()
+    {:ok, _} = Plug.Cowboy.http(Backend, [], port: 0, ip: {127, 0, 0, 1}, ref: ref)
+    url = "http://127.0.0.1:#{:ranch.get_port(ref)}"
+    Application.put_env(:http_capability_gateway, :backend_url, url)
+
+    on_exit(fn ->
+      Application.put_env(:http_capability_gateway, :backend_url, previous)
+      Plug.Cowboy.shutdown(ref)
+    end)
+
     # Initialize RateLimiter ETS table
     HttpCapabilityGateway.RateLimiter.init([])
     HttpCapabilityGateway.K9Contract.init()
@@ -117,7 +135,7 @@ defmodule HttpCapabilityGateway.PerformanceTest do
       {time_us, _results} =
         :timer.tc(fn ->
           for i <- 1..50 do
-            conn(:get, "/api/resource#{i}") |> Gateway.call([])
+            %{status: 200} = conn(:get, "/api/resource#{i}") |> Gateway.call([])
           end
         end)
 
@@ -134,7 +152,7 @@ defmodule HttpCapabilityGateway.PerformanceTest do
           tasks =
             for i <- 1..100 do
               Task.async(fn ->
-                conn(:get, "/api/resource#{i}") |> Gateway.call([])
+                %{status: 200} = conn(:get, "/api/resource#{i}") |> Gateway.call([])
               end)
             end
 
@@ -168,7 +186,7 @@ defmodule HttpCapabilityGateway.PerformanceTest do
       now = System.monotonic_time(:millisecond)
 
       if now - start_time < duration_ms do
-        conn(:get, "/api/resource1") |> Gateway.call([])
+        %{status: 200} = conn(:get, "/api/resource1") |> Gateway.call([])
         do_count_requests(start_time, duration_ms, table, count + 1)
       else
         count

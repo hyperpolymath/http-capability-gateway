@@ -30,6 +30,10 @@ https://semver.org/spec/v2.0.0.html[Semantic Versioning].
   before any response is sent. The audit writer disables retries and redirects
   and reads current queue occupancy before appending to the fallback buffer.
 * Updated the HTTP dependency lock and repaired the TLS and Benchee fixtures.
+  Throughput tests now require HTTP 200 from a loopback backend. The lookup
+  benchmark checks each returned binding without retaining all results.
+* Literal v1 rules use an exact ETS hit and have a nil path_regex field.
+  Regex rules retain their compiled patterns.
 
 ==== Added
 

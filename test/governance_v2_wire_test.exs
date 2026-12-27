@@ -22,6 +22,7 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
 
     def call(conn, owner) do
       send(owner, {:backend, conn.request_path, Map.new(conn.req_headers)})
+
       case conn.query_string do
         "slow" ->
           Process.sleep(25)
@@ -83,7 +84,11 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
       end
     end)
 
-    Application.put_env(@app, :circuit_breaker, %{failure_threshold: 5, half_open_after_ms: 30_000})
+    Application.put_env(@app, :circuit_breaker, %{
+      failure_threshold: 5,
+      half_open_after_ms: 30_000
+    })
+
     Application.put_env(@app, :backend_url, listen(Backend, self()))
     Application.delete_env(@app, :trusted_proxies)
     Application.put_env(@app, :trust_level_header, "x-trust-level")
@@ -213,9 +218,11 @@ defmodule HttpCapabilityGateway.GovernanceV2WireTest do
     contract(%{max_latency_ms: 1, breach_policy: :fallback})
     assert %{status: 503, body: ""} = request(url, @path <> "?slow")
     assert_receive {:backend, @path, _}, 2_000
+
     assert_receive {:receipt,
                     %{breach: :fallback, status: 503, backend: :responded, backend_status: 200}},
                    2_000
+
     refute_receive {:receipt, _}
   end
 
